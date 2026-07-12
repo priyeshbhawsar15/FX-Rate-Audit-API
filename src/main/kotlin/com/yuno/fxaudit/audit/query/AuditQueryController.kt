@@ -1,5 +1,6 @@
 package com.yuno.fxaudit.audit.query
 
+import com.yuno.fxaudit.audit.domain.Severity
 import com.yuno.fxaudit.audit.ingest.AuditResponse
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -20,7 +21,14 @@ class AuditQueryController(
     fun flagged(
         @RequestParam(defaultValue = "0") @Min(0) page: Int,
         @RequestParam(defaultValue = "50") @Min(1) @Max(200) size: Int,
-    ) = repository.flagged(page, size)
+        @RequestParam(required = false) severity: Severity?,
+    ) = repository.flagged(page, size, severity)
+
+    @GetMapping("/trends")
+    fun trends(
+        @RequestParam(defaultValue = "daily") period: String,
+        @RequestParam(required = false) psp: String?,
+    ) = repository.trends(period, psp)
 
     @GetMapping("/summary")
     fun summary() = repository.summary()

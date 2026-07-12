@@ -21,14 +21,24 @@ class AuditQueryRepository(
     fun flagged(
         page: Int,
         size: Int,
+        severity: Severity? = null,
     ): FlaggedPage {
-        val total = jdbc.sql("SELECT count(*) FROM audit_results WHERE flagged").query(Long::class.java).single()
+        val countSql = if (severity != null) "SELECT count(*) FROM audit_results WHERE severity = :severity" else "SELECT count(*) FROM audit_results WHERE flagged"
+        val total = jdbc.sql(countSql)
+            .apply { if (severity != null) param("severity", severity.name) }
+            .query(Long::class.java).single()
+            
+        val dataSql = if (severity != null) {
+            "SELECT * FROM audit_results WHERE severity = :severity ORDER BY transaction_timestamp DESC, transaction_id ASC LIMIT :size OFFSET :offset"
+        } else {
+            "SELECT * FROM audit_results WHERE flagged ORDER BY transaction_timestamp DESC, transaction_id ASC LIMIT :size OFFSET :offset"
+        }
         val content =
             jdbc
-                .sql(
-                    "SELECT * FROM audit_results WHERE flagged ORDER BY transaction_timestamp DESC, transaction_id ASC LIMIT :size OFFSET :offset",
-                ).param("size", size)
+                .sql(dataSql)
+                .param("size", size)
                 .param("offset", page * size)
+                .apply { if (severity != null) param("severity", severity.name) }
                 .query(::audit)
                 .list()
         return FlaggedPage(content, page, size, total)
@@ -67,6 +77,20 @@ class AuditQueryRepository(
                GROUP BY target_currency ORDER BY target_currency""",
                 ).query { rs, _ -> CurrencyLossSummary(rs.getString("target_currency"), rs.getBigDecimal("estimated_loss")) }
                 .list()
+        val psps =
+            jdbc
+                .sql(
+                    """SELECT psp,count(*) total,count(*) FILTER (WHERE flagged) flagged,
+               COALESCE(avg(spread_percent),0) average_spread FROM audit_results
+               GROUP BY psp ORDER BY psp""",
+                ).query { rs, _, ->
+                    PspSummary(
+                        rs.getString("psp"),
+                        rs.getLong("total"),
+                        rs.getLong("flagged"),
+                        rs.getBigDecimal("average_spread"),
+                    )
+                }.list()
         val percentage =
             if (totals.first == 0L) {
                 BigDecimal.ZERO
@@ -76,7 +100,24 @@ class AuditQueryRepository(
                     .multiply(BigDecimal(100))
                     .divide(BigDecimal.valueOf(totals.first), 6, java.math.RoundingMode.HALF_UP)
             }
-        return AuditSummary(totals.first, totals.second, percentage, totals.third, pairs, losses)
+        return AuditSummary(totals.first, totals.second, percentage, totals.third, pairs, losses, psps)
+    }
+
+    fun trends(periodType: String = "daily", psp: String? = null): List<TrendSummary> {
+        val truncStr = if (periodType.equals("weekly", ignoreCase = true)) "week" else "day"
+        val pspFilter = if (psp != null) "WHERE psp = :psp" else ""
+        return jdbc
+            .sql(
+                """SELECT to_char(date_trunc('$truncStr', transaction_timestamp), 'YYYY-MM-DD') as period_date,
+                          COALESCE(avg(spread_percent),0) average_spread 
+                   FROM audit_results 
+                   $pspFilter
+                   GROUP BY date_trunc('$truncStr', transaction_timestamp)
+                   ORDER BY date_trunc('$truncStr', transaction_timestamp)"""
+            )
+            .apply { if (psp != null) param("psp", psp) }
+            .query { rs, _ -> TrendSummary(rs.getString("period_date"), rs.getBigDecimal("average_spread")) }
+            .list()
     }
 
     private fun audit(
@@ -122,6 +163,18 @@ data class CurrencyLossSummary(
     val estimatedLoss: BigDecimal,
 )
 
+data class PspSummary(
+    val psp: String,
+    val total: Long,
+    val flagged: Long,
+    val averageSpreadPercent: BigDecimal,
+)
+
+data class TrendSummary(
+    val period: String,
+    val averageSpreadPercent: BigDecimal,
+)
+
 data class AuditSummary(
     val totalAuditedTransactions: Long,
     val flaggedCount: Long,
@@ -129,4 +182,5 @@ data class AuditSummary(
     val averageSpreadPercent: BigDecimal,
     val currencyPairs: List<CurrencyPairSummary>,
     val estimatedLossByTargetCurrency: List<CurrencyLossSummary>,
+    val psps: List<PspSummary>,
 )
