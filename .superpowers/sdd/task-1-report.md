@@ -80,14 +80,40 @@ Outcome: `140|40|20`; values exist below, at, and above the 2.5% threshold.
 5. Two-run idempotency/checksum:
 
 ```bash
-# Compute a deterministic MD5 over all persisted fixture fields.
-# Run scripts/bootstrap-test-data.sh again.
-# Compute the same MD5 and compare the two values.
+query_checksum() {
+  docker exec -i yuno-fx-audit-postgres psql --tuples-only --no-align --username fx_audit --dbname fx_audit <<'SQL'
+SELECT md5(string_agg(row_data, E'\n' ORDER BY row_data))
+FROM (
+  SELECT transaction_id::text || '|' || psp || '|' || occurred_at::text || '|' || source_currency || '|' || target_currency || '|' || source_amount::text || '|' || settled_amount::text || '|' || expected_fixture_band AS row_data
+  FROM transaction_fixture
+  UNION ALL
+  SELECT 'rate|' || rate_date::text || '|' || source_currency || '|' || target_currency || '|' || market_rate::text
+  FROM market_rate_fixture
+) rows;
+SQL
+}
+first="$(query_checksum)"
+/home/priyesh/Projects/yuno-project/scripts/bootstrap-test-data.sh
+second="$(query_checksum)"
+[[ "$first" == "$second" ]]
+printf 'two_run_checksum=%s\n' "$second"
+docker exec yuno-fx-audit-postgres psql --tuples-only --no-align --username fx_audit --dbname fx_audit -c "SELECT (SELECT count(*) FROM transaction_fixture)::text || '/' || (SELECT count(*) FROM market_rate_fixture)::text;"
 ```
 
-Outcome: passed; pre- and post-rerun checksums matched: `a147723466cebec445fe7751cd86c9d8`. Counts remained `200/90` (transactions/rates).
+Outcome: passed. Before checksum: `a147723466cebec445fe7751cd86c9d8`; after checksum: `a147723466cebec445fe7751cd86c9d8`; counts remained `200/90` (transactions/rates).
 
-6. Self-review:
+6. Defensive container checks:
+
+```bash
+# Compatible running-container reuse is exercised by the normal bootstrap runs.
+docker stop yuno-fx-audit-postgres
+/home/priyesh/Projects/yuno-project/scripts/bootstrap-test-data.sh
+# The script reported "Starting compatible stopped container yuno-fx-audit-postgres..." and completed successfully.
+```
+
+Outcome: passed; stopped compatible-container restart works. The script's incompatible-name and occupied-port paths were reviewed statically rather than destructive-testing against unrelated Docker resources, because the task requires preserving them and no disposable conflicting resource was provisioned.
+
+7. Self-review:
 
 ```bash
 git -C /home/priyesh/Projects/yuno-project diff --check

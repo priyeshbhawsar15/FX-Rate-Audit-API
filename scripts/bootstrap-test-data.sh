@@ -51,7 +51,7 @@ container_is_compatible() {
   image="$(docker container inspect --format '{{.Config.Image}}' "$CONTAINER_NAME")"
   database="$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER_NAME" | grep '^POSTGRES_DB=' | cut -d= -f2-)"
   user="$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER_NAME" | grep '^POSTGRES_USER=' | cut -d= -f2-)"
-  published_port="$(docker container inspect --format '{{with index .NetworkSettings.Ports "5432/tcp"}}{{(index . 0).HostPort}}{{end}}' "$CONTAINER_NAME")"
+  published_port="$(docker container inspect --format '{{with index .HostConfig.PortBindings "5432/tcp"}}{{(index . 0).HostPort}}{{end}}' "$CONTAINER_NAME")"
   [[ "$image" == "$POSTGRES_IMAGE" && "$database" == "$DB_NAME" && "$user" == "$DB_USER" && "$published_port" == "$PORT" ]]
 }
 
@@ -180,6 +180,7 @@ DECLARE
   rate_count integer;
   psp_count integer;
   pair_count integer;
+  rate_pair_count integer;
   acceptable_count integer;
   borderline_count integer;
   suspicious_count integer;
@@ -196,6 +197,8 @@ BEGIN
   IF psp_count <> 4 THEN RAISE EXCEPTION 'expected four PSPs, got %', psp_count; END IF;
   SELECT count(*) INTO pair_count FROM (SELECT DISTINCT source_currency, target_currency FROM transaction_fixture) pairs;
   IF pair_count <> 3 THEN RAISE EXCEPTION 'expected three transaction pairs, got %', pair_count; END IF;
+  SELECT count(*) INTO rate_pair_count FROM (SELECT DISTINCT source_currency, target_currency FROM market_rate_fixture) pairs;
+  IF rate_pair_count <> 3 THEN RAISE EXCEPTION 'expected exactly three market-rate pairs, got %', rate_pair_count; END IF;
   IF EXISTS (
     SELECT 1
     FROM (VALUES ('PLN'::char(3), 'EUR'::char(3)), ('SEK'::char(3), 'EUR'::char(3)), ('EUR'::char(3), 'PLN'::char(3))) AS required(source_currency, target_currency)
@@ -210,7 +213,18 @@ BEGIN
   IF (SELECT min(rate_date) FROM market_rate_fixture) <> anchor_date - 29
      OR (SELECT max(rate_date) FROM market_rate_fixture) <> anchor_date
      OR (SELECT count(DISTINCT rate_date) FROM market_rate_fixture) <> 30
-  THEN RAISE EXCEPTION 'market-rate UTC date span is not 30 days ending at anchor'; END IF;
+     OR EXISTS (
+       SELECT 1
+       FROM (SELECT DISTINCT source_currency, target_currency FROM market_rate_fixture) p
+       CROSS JOIN generate_series(anchor_date - 29, anchor_date, interval '1 day') AS d(rate_timestamp)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM market_rate_fixture r
+         WHERE r.source_currency = p.source_currency
+           AND r.target_currency = p.target_currency
+           AND r.rate_date = d.rate_timestamp::date
+       )
+     )
+  THEN RAISE EXCEPTION 'market-rate UTC date span is not a complete 30-day matrix ending at anchor'; END IF;
   IF (SELECT count(*) FROM transaction_fixture) <> (SELECT count(DISTINCT transaction_id) FROM transaction_fixture)
   THEN RAISE EXCEPTION 'transaction IDs are not unique'; END IF;
 
