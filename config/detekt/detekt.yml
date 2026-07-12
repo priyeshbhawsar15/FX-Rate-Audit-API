@@ -1,0 +1,7 @@
+style:
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    active: false
+  UnusedParameter:
+    active: false

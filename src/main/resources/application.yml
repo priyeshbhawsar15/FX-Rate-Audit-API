@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: yuno-fx-audit
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:54329/fx_audit}
+    username: ${DB_USER:fx_audit}
+    password: ${DB_PASSWORD:fx_audit_local_only}
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+  jackson:
+    default-property-inclusion: non_null
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

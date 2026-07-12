@@ -1,0 +1,30 @@
+@baseUrl = http://localhost:8080
+
+### Create an audit
+POST {{baseUrl}}/api/v1/audits
+Content-Type: application/json
+
+{
+  "transactionId": "example-001",
+  "psp": "PSP_ATLAS",
+  "sourceCurrency": "PLN",
+  "targetCurrency": "EUR",
+  "sourceAmount": 435.00,
+  "targetAmount": 98.00,
+  "transactionTimestamp": "2025-01-31T12:00:00Z"
+}
+
+### Detail
+GET {{baseUrl}}/api/v1/audits/example-001
+
+### Flagged audits
+GET {{baseUrl}}/api/v1/audits/flagged?page=0&size=50
+
+### Dynamic summary
+GET {{baseUrl}}/api/v1/audits/summary
+
+### Validation error
+POST {{baseUrl}}/api/v1/audits
+Content-Type: application/json
+
+{"transactionId":"bad","psp":"PSP_ATLAS","sourceCurrency":"EUR","targetCurrency":"EUR","sourceAmount":0,"targetAmount":1,"transactionTimestamp":"2025-01-31T12:00:00Z"}

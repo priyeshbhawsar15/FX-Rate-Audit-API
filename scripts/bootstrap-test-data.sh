@@ -135,9 +135,9 @@ TRUNCATE TABLE transaction_fixture, market_rate_fixture;
 
 WITH pairs(source_currency, target_currency, market_rate) AS (
   VALUES
-    ('PLN'::char(3), 'EUR'::char(3), 0.230000000000::numeric),
-    ('SEK'::char(3), 'EUR'::char(3), 0.088000000000::numeric),
-    ('EUR'::char(3), 'PLN'::char(3), 4.350000000000::numeric)
+    ('PLN'::char(3), 'EUR'::char(3), 4.350000000000::numeric),
+    ('SEK'::char(3), 'EUR'::char(3), 11.360000000000::numeric),
+    ('EUR'::char(3), 'PLN'::char(3), 0.230000000000::numeric)
 )
 INSERT INTO market_rate_fixture (rate_date, source_currency, target_currency, market_rate)
 SELECT ((:'anchor_utc'::timestamptz AT TIME ZONE 'UTC')::date - day_offset), source_currency, target_currency, market_rate
@@ -151,7 +151,16 @@ WITH transaction_shape AS (
     (:'anchor_utc'::timestamptz - ((id - 1) % 30) * interval '1 day') AS occurred_at,
     CASE ((id - 1) % 3) WHEN 0 THEN 'PLN'::char(3) WHEN 1 THEN 'SEK'::char(3) ELSE 'EUR'::char(3) END AS source_currency,
     CASE ((id - 1) % 3) WHEN 0 THEN 'EUR'::char(3) WHEN 1 THEN 'EUR'::char(3) ELSE 'PLN'::char(3) END AS target_currency,
-    (1000 + id * 17)::numeric(20,2) AS source_amount,
+    CASE
+      -- Make the 2.5% boundary algebraically exact at the stored precisions.
+      WHEN id BETWEEN 141 AND 180 AND (id - 1) % 3 = 0
+        THEN (4.350000000000 * 1.025 * (800 + 80 * ((id - 141) / 3)))::numeric(20,2)
+      WHEN id BETWEEN 141 AND 180 AND (id - 1) % 3 = 1
+        THEN (11.360000000000 * 1.025 * (250 + 10 * ((id - 142) / 3)))::numeric(20,2)
+      WHEN id BETWEEN 141 AND 180
+        THEN (0.230000000000 * 1.025 * (8000 + 40 * ((id - 143) / 3)))::numeric(20,2)
+      ELSE (1000 + id * 17)::numeric(20,2)
+    END AS source_amount,
     CASE
       WHEN id <= 140 THEN CASE WHEN id = 1 THEN 0.0249::numeric ELSE 0.0100::numeric END
       WHEN id <= 180 THEN 0.0250::numeric
@@ -171,7 +180,7 @@ INSERT INTO transaction_fixture (
   transaction_id, psp, occurred_at, source_currency, target_currency, source_amount, settled_amount, expected_fixture_band
 )
 SELECT transaction_id, psp, occurred_at, source_currency, target_currency, source_amount,
-       round(source_amount * market_rate * (1 + deviation), 8), expected_fixture_band
+       round(source_amount / (market_rate * (1 + deviation)), 8), expected_fixture_band
 FROM priced;
 
 DO $$
@@ -231,10 +240,10 @@ BEGIN
 
   WITH classified AS (
     SELECT t.transaction_id,
-      abs((t.settled_amount / t.source_amount) / r.market_rate - 1) AS deviation,
+      (t.source_amount / t.settled_amount) / r.market_rate - 1 AS deviation,
       CASE
-        WHEN abs((t.settled_amount / t.source_amount) / r.market_rate - 1) < 0.025 THEN 'acceptable'
-        WHEN abs((t.settled_amount / t.source_amount) / r.market_rate - 1) = 0.025 THEN 'borderline'
+        WHEN (t.source_amount / t.settled_amount) / r.market_rate - 1 < 0.025 THEN 'acceptable'
+        WHEN (t.source_amount / t.settled_amount) / r.market_rate - 1 = 0.025 THEN 'borderline'
         ELSE 'suspicious'
       END AS derived_band
     FROM transaction_fixture t
