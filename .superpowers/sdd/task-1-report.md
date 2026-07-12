@@ -98,7 +98,9 @@ Outcome: passed. Reviewed shell error handling, configuration validation, compat
 
 ## Commit
 
-Pending at report creation; commit hash will be recorded after committing the two task files only.
+- `78694c9092813d87dc13d675895eba59e308c255` — `feat: add FX audit PostgreSQL fixtures`
+
+The commit contains only `scripts/bootstrap-test-data.sh` and this task report.
 
 ## Concerns
 
