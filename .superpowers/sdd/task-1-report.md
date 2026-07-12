@@ -80,6 +80,7 @@ Outcome: `140|40|20`; values exist below, at, and above the 2.5% threshold.
 5. Two-run idempotency/checksum:
 
 ```bash
+set -Eeuo pipefail
 query_checksum() {
   docker exec -i yuno-fx-audit-postgres psql --tuples-only --no-align --username fx_audit --dbname fx_audit <<'SQL'
 SELECT md5(string_agg(row_data, E'\n' ORDER BY row_data))

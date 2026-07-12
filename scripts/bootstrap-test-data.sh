@@ -47,12 +47,13 @@ container_exists() {
 }
 
 container_is_compatible() {
-  local image database user published_port
+  local image database user published_port published_ip
   image="$(docker container inspect --format '{{.Config.Image}}' "$CONTAINER_NAME")"
   database="$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER_NAME" | grep '^POSTGRES_DB=' | cut -d= -f2-)"
   user="$(docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER_NAME" | grep '^POSTGRES_USER=' | cut -d= -f2-)"
   published_port="$(docker container inspect --format '{{with index .HostConfig.PortBindings "5432/tcp"}}{{(index . 0).HostPort}}{{end}}' "$CONTAINER_NAME")"
-  [[ "$image" == "$POSTGRES_IMAGE" && "$database" == "$DB_NAME" && "$user" == "$DB_USER" && "$published_port" == "$PORT" ]]
+  published_ip="$(docker container inspect --format '{{with index .HostConfig.PortBindings "5432/tcp"}}{{(index . 0).HostIp}}{{end}}' "$CONTAINER_NAME")"
+  [[ "$image" == "$POSTGRES_IMAGE" && "$database" == "$DB_NAME" && "$user" == "$DB_USER" && "$published_port" == "$PORT" && "$published_ip" == '127.0.0.1' ]]
 }
 
 check_container_port_conflict() {
