@@ -1,12 +1,12 @@
 [versions]
-kotlin = "2.0.21"
+kotlin = "2.5.0"
 springBoot = "3.5.3"
 dependencyManagement = "1.1.7"
 spotless = "7.0.4"
 detekt = "1.23.8"
-mockk = "1.14.4"
+mockk = "1.14.13"
 springmockk = "4.0.2"
-testcontainers = "1.21.3"
+testcontainers = "1.21.4"
 
 [libraries]
 spring-boot-web = { module = "org.springframework.boot:spring-boot-starter-web" }
