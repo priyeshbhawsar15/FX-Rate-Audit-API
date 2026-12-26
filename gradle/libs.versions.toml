@@ -5,7 +5,7 @@ dependencyManagement = "1.1.7"
 spotless = "7.0.4"
 detekt = "1.23.8"
 mockk = "1.14.4"
-springmockk = "4.0.2"
+springmockk = "5.0.1"
 testcontainers = "1.21.3"
 
 [libraries]
